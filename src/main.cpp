@@ -10,21 +10,31 @@
 #include <mutex>
 #include <limits>
 
+#include <cstdlib>
+
+const std::string COL_RESET  = "\033[0m";
+const std::string COL_GREEN  = "\033[32m";
+const std::string COL_RED    = "\033[31m";
+const std::string COL_YELLOW = "\033[33m";
+const std::string COL_CYAN   = "\033[36m";
+const std::string COL_BOLD   = "\033[1m";
+
 // Вспомогательная функция для безопасного ввода чисел с клавиатуры
 int readInt() {
     int val;
     while (!(std::cin >> val)) {
         std::cin.clear();
         std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
-        std::cout << "Ошибка ввода. Введите число: ";
+        std::cout << COL_RED << "Ошибка ввода. Введите число: " << COL_RESET;
     }
     return val;
 }
 
 void printMenu() {
-    std::cout << "\n=============================================\n";
+    std::cout << "\n" << COL_CYAN << COL_BOLD
+              << "=============================================\n";
     std::cout << "   CMDB & Topology Impact Analyzer (v0.1)\n";
-    std::cout << "=============================================\n";
+    std::cout << "=============================================\n" << COL_RESET << "\n";
     std::cout << "1. Показать все серверы\n";
     std::cout << "2. Проверить связи сервера (входящие / исходящие)\n";
     std::cout << "3. Показать изолированные серверы (без связей)\n";
@@ -35,7 +45,7 @@ void printMenu() {
     std::cout << "8. Импорт / Экспорт JSON\n";
     std::cout << "9. Оценить зону риска и отрисовать схему (PNG)\n";
     std::cout << "0. Выход\n";
-    std::cout << "Выберите действие: ";
+    std::cout << COL_BOLD << "Выберите действие: " << COL_RESET;
 }
 
 int main() {
@@ -70,23 +80,24 @@ int main() {
                 std::lock_guard<std::mutex> lock(mtx);
                 auto items = graph.getAllItems();
                 if (items.empty()) {
-                    std::cout << "Список серверов пуст. Загрузите JSON (пункт 8) или добавьте сервер (пункт 4).\n";
+                    std::cout << COL_YELLOW  << "Список серверов пуст. Загрузите JSON (пункт 8) или добавьте сервер (пункт 4).\n" << COL_RESET;
                     continue;
                 }
-                std::cout << "\n" << std::left
+                std::cout << "\n" << COL_BOLD << std::left
                           << std::setw(5)  << "ID"
                           << std::setw(20) << "Имя сервера"
                           << std::setw(18) << "IP-адрес"
                           << std::setw(8)  << "Порт"
-                          << std::setw(10) << "Статус" << "\n";
+                          << std::setw(10) << "Статус" << COL_RESET << "\n";
                 std::cout << std::string(61, '-') << "\n";
                 for (size_t i = 0; i < items.size(); ++i) {
+                    std::string status_col = (items[i].status == "ACTIVE") ? COL_GREEN : COL_RED;
                     std::cout << std::left
                               << std::setw(5)  << items[i].id
                               << std::setw(20) << items[i].name
                               << std::setw(18) << items[i].ip_address
                               << std::setw(8)  << items[i].port
-                              << std::setw(10) << items[i].status << "\n";
+                              << std::setw(10) << items[i].status << COL_RESET << "\n";
                 }
             }
             else if (choice == 2) {
@@ -97,39 +108,45 @@ int main() {
                 std::lock_guard<std::mutex> lock(mtx);
                 auto item_opt = graph.getItemByIp(ip);
                 if (!item_opt.has_value()) {
-                    std::cout << "[!] Сервер с IP " << ip << " не найден.\n";
+                    std::cout << COL_RED << "[!] Сервер с IP " << ip << " не найден.\n" << COL_RESET;
                     continue;
                 }
 
-                std::cout << "\nСервер: " << item_opt->name << " (" << item_opt->ip_address
-                          << ":" << item_opt->port << ") | Статус: " << item_opt->status << "\n";
+                std::string st_col = (item_opt->status == "ACTIVE") ? COL_GREEN : COL_RED;
+                std::cout << "\n" << COL_BOLD << "Сервер: " << item_opt->name << COL_RESET
+                          << " (" << item_opt->ip_address << ":" << item_opt->port << ") | Статус: "
+                          << st_col << item_opt->status << COL_RESET << "\n";
 
                 auto in_deps = graph.getInboundDependencies(item_opt->id);
-                std::cout << "├── ВХОДЯЩИЕ (кто обращается к нему):\n";
+                std::cout << COL_CYAN << "├── ВХОДЯЩИЕ (кто обращается к нему):\n" << COL_RESET;
                 if (in_deps.empty()) {
                     std::cout << "│   └── (нет входящих подключений)\n";
                 } else {
                     for (size_t i = 0; i < in_deps.size(); ++i) {
                         auto src = graph.getItemById(in_deps[i].source_id);
                         if (src.has_value()) {
+                            std::string crit_badge = in_deps[i].is_critical
+                                ? (COL_RED + "CRITICAL" + COL_RESET)
+                                : (COL_YELLOW + "NON-CRITICAL" + COL_RESET);
                             std::cout << "│   ├── <-- " << src->name << " (" << src->ip_address << ") ["
-                                      << in_deps[i].protocol << " | "
-                                      << (in_deps[i].is_critical ? "CRITICAL" : "NON-CRITICAL") << "]\n";
+                                      << in_deps[i].protocol << " | " << crit_badge << "]\n";
                         }
                     }
                 }
 
                 auto out_deps = graph.getOutboundDependencies(item_opt->id);
-                std::cout << "└── ИСХОДЯЩИЕ (к кому обращается он сам):\n";
+                std::cout << COL_CYAN << "└── ИСХОДЯЩИЕ (к кому обращается он сам):\n" << COL_RESET;
                 if (out_deps.empty()) {
                     std::cout << "    └── (нет исходящих подключений)\n";
                 } else {
                     for (size_t i = 0; i < out_deps.size(); ++i) {
                         auto tgt = graph.getItemById(out_deps[i].target_id);
                         if (tgt.has_value()) {
+                            std::string crit_badge = out_deps[i].is_critical
+                                ? (COL_RED + "CRITICAL" + COL_RESET)
+                                : (COL_YELLOW + "NON-CRITICAL" + COL_RESET);
                             std::cout << "    └── --> " << tgt->name << " (" << tgt->ip_address << ") ["
-                                      << out_deps[i].protocol << " | "
-                                      << (out_deps[i].is_critical ? "CRITICAL" : "NON-CRITICAL") << "]\n";
+                                      << out_deps[i].protocol << " | " << crit_badge << "]\n";
                         }
                     }
                 }
@@ -138,9 +155,9 @@ int main() {
                 std::lock_guard<std::mutex> lock(mtx);
                 auto isolated = graph.getIsolatedItems();
                 if (isolated.empty()) {
-                    std::cout << "Изолированных серверов нет — все участвуют в обмене данными.\n";
+                    std::cout << COL_GREEN << "Изолированных серверов нет — все участвуют в обмене данными.\n" << COL_RESET;
                 } else {
-                    std::cout << "\nИзолированные серверы (без входящих и исходящих связей):\n";
+                    std::cout << "\n" << COL_YELLOW << "Изолированные серверы (без входящих и исходящих связей):\n" << COL_RESET;
                     for (size_t i = 0; i < isolated.size(); ++i) {
                         std::cout << "- [" << isolated[i].id << "] " << isolated[i].name
                                   << " (" << isolated[i].ip_address << ")\n";
@@ -162,9 +179,9 @@ int main() {
                     std::lock_guard<std::mutex> lock(mtx);
                     item.id = db.insertItem(item);
                     graph.addItem(item);
-                    std::cout << "[OK] Сервер добавлен с ID = " << item.id << "\n";
+                    std::cout << COL_GREEN << "[OK] Сервер добавлен с ID = " << item.id << "\n" << COL_RESET;
                 } catch (const std::exception& e) {
-                    std::cout << "[Ошибка БД] " << e.what() << "\n";
+                    std::cout << COL_RED << "[Ошибка БД] " << e.what() << "\n" << COL_RESET;
                 }
             }
             else if (choice == 5) {
@@ -183,7 +200,7 @@ int main() {
                 auto src = graph.getItemByIp(src_ip);
                 auto tgt = graph.getItemByIp(tgt_ip);
                 if (!src.has_value() || !tgt.has_value()) {
-                    std::cout << "[!] Один из указанных IP-адресов не найден в базе.\n";
+                    std::cout << COL_RED << "[!] Один из указанных IP-адресов не найден в базе.\n" << COL_RESET;
                     continue;
                 }
 
@@ -195,9 +212,9 @@ int main() {
                     dep.is_critical = (crit_input == 1);
                     dep.id = db.insertDependency(dep);
                     graph.addDependency(dep);
-                    std::cout << "[OK] Связь " << src->name << " -> " << tgt->name << " добавлена!\n";
+                    std::cout << COL_GREEN << "[OK] Связь " << src->name << " -> " << tgt->name << " добавлена!\n" << COL_RESET;
                 } catch (const std::exception& e) {
-                    std::cout << "[Ошибка БД] " << e.what() << "\n";
+                    std::cout << COL_RED << "[Ошибка БД] " << e.what() << "\n" << COL_RESET;
                 }
             }
             else if (choice == 6) {
@@ -208,7 +225,7 @@ int main() {
                 std::lock_guard<std::mutex> lock(mtx);
                 auto item_opt = graph.getItemByIp(ip);
                 if (!item_opt.has_value()) {
-                    std::cout << "[!] Сервер не найден.\n";
+                    std::cout << COL_RED << "[!] Сервер не найден.\n" << COL_RESET;
                     continue;
                 }
 
@@ -220,7 +237,7 @@ int main() {
                     std::cin >> st;
                     if (db.updateItemStatus(item_opt->id, st)) {
                         graph.updateItemStatus(item_opt->id, st);
-                        std::cout << "[OK] Статус обновлен.\n";
+                        std::cout << COL_GREEN << "[OK] Статус обновлен.\n" << COL_RESET;
                     }
                 } else if (sub == 2) {
                     std::cout << "Новый IP-адрес: ";
@@ -229,10 +246,10 @@ int main() {
                                         try {
                         if (db.updateItemIp(item_opt->id, new_ip)) {
                             graph.updateItemIp(item_opt->id, new_ip);
-                            std::cout << "[OK] IP-адрес обновлен.\n";
+                            std::cout << COL_GREEN << "[OK] IP-адрес обновлен.\n" << COL_RESET;
                         }
                     } catch (const std::exception& e) {
-                        std::cout << "[Ошибка БД] " << e.what() << "\n";
+                        std::cout << COL_RED << "[Ошибка БД] " << e.what() << "\n" << COL_RESET;
                     }
                 }
             }
@@ -247,12 +264,12 @@ int main() {
                     std::cin >> ip;
                     auto item_opt = graph.getItemByIp(ip);
                     if (!item_opt.has_value()) {
-                        std::cout << "[!] Сервер не найден.\n";
+                        std::cout << COL_RED << "[!] Сервер не найден.\n" << COL_RESET;
                         continue;
                     }
                     if (db.deleteItem(item_opt->id)) {
                         graph.removeItem(item_opt->id);
-                        std::cout << "[OK] Сервер и все его связи удалены.\n";
+                        std::cout << COL_GREEN << "[OK] Сервер и все его связи удалены.\n" << COL_RESET;
                     }
                 } else if (sub == 2) {
                     std::string src_ip, tgt_ip;
@@ -264,9 +281,11 @@ int main() {
                     auto tgt = graph.getItemByIp(tgt_ip);
                     if (src.has_value() && tgt.has_value() && db.deleteDependency(src->id, tgt->id)) {
                         graph.removeDependency(src->id, tgt->id);
-                        std::cout << "[OK] Связь удалена.\n";
+                        std::cout << COL_GREEN << "[OK] Связь удалена.\n" << COL_RESET;
+
                     } else {
-                        std::cout << "[!] Связь не найдена.\n";
+                        std::cout << COL_RED << "[!] Связь не найдена.\n" << COL_RESET;
+
                     }
                 }
             }
@@ -280,22 +299,22 @@ int main() {
                 std::lock_guard<std::mutex> lock(mtx);
                 if (sub == 1) {
                     if (JsonSerializer::importFromFile(path, db, graph)) {
-                        std::cout << "[OK] Топология успешно загружена в PostgreSQL!\n";
+                        std::cout << COL_GREEN << "[OK] Топология успешно загружена в PostgreSQL!\n" << COL_RESET;
                     } else {
-                        std::cout << "[!] Не удалось загрузить JSON-файл.\n";
+                        std::cout << COL_RED << "[!] Не удалось загрузить JSON-файл.\n" << COL_RESET;
                     }
                 } else if (sub == 2) {
                     if (JsonSerializer::exportToFile(path, graph)) {
-                        std::cout << "[OK] Топология сохранена в файл " << path << "\n";
+                        std::cout << COL_GREEN << "[OK] Топология сохранена в файл " << path << "\n" << COL_RESET;
                     } else {
-                        std::cout << "[!] Ошибка записи файла.\n";
+                        std::cout << COL_RED << "[!] Ошибка записи файла.\n" << COL_RESET;
                     }
                 }
             }
-            else if (choice == 9) {
+                        else if (choice == 9) {
                 std::cout << "Введите IP упавшего сервера для расчета зоны риска (или 0 для обычной схемы): ";
                 std::string ip;
-               std::cin >> ip;
+                std::cin >> ip;
 
                 std::lock_guard<std::mutex> lock(mtx);
                 int failed_id = -1;
@@ -303,30 +322,34 @@ int main() {
                 if (ip != "0") {
                     auto item_opt = graph.getItemByIp(ip);
                     if (!item_opt.has_value()) {
-                        std::cout << "[!] Сервер с IP " << ip << " не найден.\n";
+                        std::cout << COL_RED << "[!] Сервер с IP " << ip << " не найден.\n" << COL_RESET;
                         continue;
                     }
                     failed_id = item_opt->id;
                     auto impacted = graph.analyzeImpact(failed_id);
 
-                    std::cout << "\n=== АНАЛИЗ ЗОНЫ РИСКА ПРИ ПАДЕНИИ " << item_opt->name << " (" << ip << ") ===\n";
+                    std::cout << "\n" << COL_BOLD << "=== АНАЛИЗ ЗОНЫ РИСКА ПРИ ПАДЕНИИ "
+                              << item_opt->name << " (" << ip << ") ===\n" << COL_RESET;
                     if (impacted.empty()) {
-                        std::cout << "Ни один другой сервер не зависит от этого узла.\n";
+                        std::cout << COL_GREEN << "Ни один другой сервер не зависит от этого узла.\n" << COL_RESET;
                     } else {
                         for (size_t i = 0; i < impacted.size(); ++i) {
                             std::cout << "[Шаг каскада " << impacted[i].distance << "] "
-                                      << impacted[i].item.name << " (" << impacted[i].item.ip_address << ") -> "
-                                      << (impacted[i].is_critical_impact ? "КРИТИЧЕСКИЙ ОТКАЗ" : "Частичная деградация")
-                                      << "\n";
+                                      << impacted[i].item.name << " (" << impacted[i].item.ip_address << ") -> ";
+                            if (impacted[i].is_critical_impact) {
+                                std::cout << COL_RED << "КРИТИЧЕСКИЙ ОТКАЗ" << COL_RESET << "\n";
+                            } else {
+                                std::cout << COL_YELLOW << "Частичная деградация" << COL_RESET << "\n";
+                            }
                         }
                     }
                 }
 
                 if (GraphVisualizer::renderToPng(graph, "topology.png", failed_id)) {
-                    std::cout << "[OK] Визуальная схема сохранена в файл topology.png!\n";
-                    std::system(("code " + std::string("topology.png")).c_str());
+                    std::cout << COL_GREEN << "[OK] Визуальная схема сохранена в файл topology.png!\n" << COL_RESET;
+                    std::system("code topology.png");
                 } else {
-                    std::cout << "[!] Ошибка генерации схемы через Graphviz.\n";
+                    std::cout << COL_RED << "[!] Ошибка генерации схемы через Graphviz.\n" << COL_RESET;
                 }
             }
         }
@@ -337,3 +360,4 @@ int main() {
 
     return 0;
 }
+
