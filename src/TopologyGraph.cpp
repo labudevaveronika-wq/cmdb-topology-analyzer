@@ -34,6 +34,17 @@ bool TopologyGraph::removeItem(int id) {
         }
         it->second = clean_list;
     }
+
+    for (auto it = inbound_.begin(); it != inbound_.end(); ++it) {
+        std::vector<Dependency> clean_list;
+        for (size_t i = 0; i < it->second.size(); ++i) {
+            if (it->second[i].source_id != id) {
+                clean_list.push_back(it->second[i]);
+            }
+        }
+        it->second = clean_list;
+    }
+
     return true;
 };
 
@@ -90,7 +101,9 @@ bool TopologyGraph::removeDependency(int source_id, int target_id) {
 
 std::optional<ConfigurationItem> TopologyGraph::getItemById(int id) const {
     auto it = items_by_id_.find(id);
-    if (it == items_by_id_.end()) return std::nullopt;
+    if (it == items_by_id_.end()) {
+        return std::nullopt;
+    }
     return it->second;
 }
 
@@ -140,36 +153,69 @@ std::vector<ImpactedNode> TopologyGraph::analyzeImpact(int failed_item_id) const
         return impacted;
     }
 
-    struct QueueState {
+    struct Step {
         int id;
-        int depth;
-        bool critical;
+        int distance;
+        bool is_critical;
     };
 
-    std::queue<QueueState> q;
+    std::queue<Step> q;
     std::unordered_set<int> visited;
 
     visited.insert(failed_item_id);
     q.push({failed_item_id, 0, true});
 
     while (!q.empty()) {
-        auto curr = q.front();
+        Step curr = q.front();
         q.pop();
 
         auto it = inbound_.find(curr.id);
         if (it == inbound_.end()) continue;
 
-        for (const auto& dep : it->second) {
-            if (visited.find(dep.source_id) == visited.end()) {
-                visited.insert(dep.source_id);
-                bool next_critical = curr.critical && dep.is_critical;
-                auto item_opt = getItemById(dep.source_id);
-                if (item_opt) {
-                    impacted.push_back({*item_opt, next_critical, curr.depth + 1});
-                    q.push({dep.source_id, curr.depth + 1, next_critical});
+        const std::vector<Dependency>& deps = it->second;
+        for (size_t i = 0; i < deps.size(); ++i) {
+            int neighbor_id = deps[i].source_id;
+            if (visited.find(neighbor_id) == visited.end()) {
+                visited.insert(neighbor_id);
+
+                bool next_critical = curr.is_critical && deps[i].is_critical;
+                int next_dist = curr.distance + 1;
+
+                auto server_opt = getItemById(neighbor_id);
+
+                if (server_opt.has_value()) {
+                    impacted.push_back({*server_opt, next_critical, next_dist});
+                    q.push({neighbor_id, next_dist, next_critical});
                 }
             }
         }
     }
     return impacted;
 }
+
+std::vector<SpofResult> TopologyGraph::findSinglePointsOfFailure() const {
+    std::vector<SpofResult> results;
+
+    for (auto it = items_by_id_.begin(); it != items_by_id_.end(); ++it) {
+        int id = it->first;
+        std::vector<ImpactedNode> impacted = analyzeImpact(id);  // виртуально «роняем» этот сервер и получаем список всех, кто от него пострадает (analyzeImpact(id)).
+
+        if (!impacted.empty()) {
+            int crit_count = 0;
+            for (size_t i = 0; i < impacted.size(); ++i) {
+                if (impacted[i].is_critical_impact) {
+                    crit_count++;
+                }
+            }
+            results.push_back({it->second, static_cast<int>(impacted.size()), crit_count});
+        }
+    }
+    std::sort(results.begin(), results.end(), [](const SpofResult& a, const SpofResult& b) {
+        if (a.critical_affected != b.critical_affected) {
+            return a.critical_affected > b.critical_affected;
+        }
+        return a.total_affected > b.total_affected;
+    });
+
+    return results;
+};

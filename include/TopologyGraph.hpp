@@ -9,6 +9,7 @@
 
 class TopologyGraph {
 public:
+    // мутаторы
     void clear();
 
     void addItem(const ConfigurationItem& item);
@@ -18,7 +19,9 @@ public:
 
     void addDependency(const Dependency& dep);
     bool removeDependency(int source_id, int target_id);
+    // конец мутаторов
 
+    // сеттеры и геттеры
     std::optional<ConfigurationItem> getItemById(int id) const;
     std::optional<ConfigurationItem> getItemByIp(const std::string& ip) const;
     std::vector<ConfigurationItem> getAllItems() const;
@@ -28,6 +31,8 @@ public:
     std::vector<ConfigurationItem> getIsolatedItems() const;
 
     std::vector<ImpactedNode> analyzeImpact(int failed_item_id) const;
+    std::vector<SpofResult> findSinglePointsOfFailure() const;
+    // их конец
 
 private:
     std::unordered_map<int, ConfigurationItem> items_by_id_;
