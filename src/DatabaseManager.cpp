@@ -27,8 +27,6 @@ void DatabaseManager::loadAllToGraph(TopologyGraph& graph) {
 
         graph.addItem(item);
     }
-
-    // 2. Читаем все связи из таблицы dependencies
     pqxx::result deps_res = txn.exec(
         "SELECT id, source_id, target_id, protocol, is_critical FROM dependencies ORDER BY id;"
     );
@@ -146,4 +144,32 @@ bool DatabaseManager::isTokenValid(const std::string& token) {
     txn.commit();
 
     return !res.empty();
+}
+
+void DatabaseManager::logEvent(const std::string& action, const std::string& details) {
+    pqxx::work txn(conn_);
+    std::string sql =
+        "INSERT INTO audit_log (action, details) VALUES (" +
+        txn.quote(action) + ", " + txn.quote(details) + ");";
+    txn.exec(sql);
+    txn.commit();
+}
+
+std::vector<std::string> DatabaseManager::getRecentLogs(int limit) {
+    std::vector<std::string> logs;
+    pqxx::work txn(conn_);
+    std::string sql =
+        "SELECT to_char(event_time, 'YYYY-MM-DD HH24:MI:SS') AS ts, action, details "
+        "FROM audit_log ORDER BY id DESC LIMIT " + std::to_string(limit) + ";";
+
+    pqxx::result res = txn.exec(sql);
+    txn.commit();
+
+    for (size_t i = 0; i < res.size(); ++i) {
+        std::string line = "[" + res[i]["ts"].as<std::string>() + "] " +
+                           res[i]["action"].as<std::string>() + " -> " +
+                           res[i]["details"].as<std::string>();
+        logs.push_back(line);
+    }
+    return logs;
 }

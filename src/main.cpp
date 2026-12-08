@@ -295,7 +295,7 @@ int main() {
             else if (choice == 9) {
                 std::cout << "Введите IP упавшего сервера для расчета зоны риска (или 0 для обычной схемы): ";
                 std::string ip;
-                std::cin >> ip;
+               std::cin >> ip;
 
                 std::lock_guard<std::mutex> lock(mtx);
                 int failed_id = -1;
@@ -324,6 +324,7 @@ int main() {
 
                 if (GraphVisualizer::renderToPng(graph, "topology.png", failed_id)) {
                     std::cout << "[OK] Визуальная схема сохранена в файл topology.png!\n";
+                    std::system(("code " + std::string("topology.png")).c_str());
                 } else {
                     std::cout << "[!] Ошибка генерации схемы через Graphviz.\n";
                 }

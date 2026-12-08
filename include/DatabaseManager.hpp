@@ -23,6 +23,10 @@ public:
 
     bool isTokenValid(const std::string& token);
 
+    void logEvent(const std::string& action, const std::string& details);
+    std::vector<std::string> getRecentLogs(int limit = 15);
+
+
 private:
     pqxx::connection conn_;
 };
