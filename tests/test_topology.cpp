@@ -4,35 +4,75 @@
 #include <iostream>
 
 int main() {
-    TopologyGraph graph;
+    TopologyGraph g;
 
-    graph.addItem({1, "Frontend-Server", "Server", "10.0.0.1", 443, "ACTIVE"});
-    graph.addItem({2, "Backend-Server",  "Server", "10.0.0.2", 8080, "ACTIVE"});
-    graph.addItem({3, "DB-Server",       "Server", "10.0.0.3", 5432, "ACTIVE"});
-    graph.addItem({4, "Backup-Server",   "Server", "10.0.0.4", 22, "ACTIVE"});
+    assert(g.getAllItems().empty());
+    assert(g.getIsolatedItems().empty());
+    assert(g.analyzeImpact(1).empty());
+    assert(g.findSinglePointsOfFailure().empty());
+    assert(!g.getItemByIp("10.0.0.1").has_value());
 
-    // Frontend -> Backend -> DB
-    graph.addDependency({1, 1, 2, "HTTPS", true});
-    graph.addDependency({2, 2, 3, "TCP:5432", true});
+    g.addItem({1, "Gateway", "Server", "10.0.0.1", 443, "ACTIVE"});
+    g.addItem({2, "Frontend", "Server", "10.0.0.2", 80, "ACTIVE"});
+    g.addItem({3, "Backend", "Server", "10.0.0.3", 8080, "ACTIVE"});
+    g.addItem({4, "DB", "Server", "10.0.0.4", 5432, "ACTIVE"});
+    g.addItem({5, "Redis", "Server", "10.0.0.5", 6379, "ACTIVE"});
+    g.addItem({6, "Backup", "Server", "10.0.0.6", 22, "ACTIVE"});
 
-    // Тест 1: Поиск по IP
-    auto node = graph.getItemByIp("10.0.0.3");
-    assert(node.has_value() && node->name == "DB-Server");
+    auto srv = g.getItemByIp("10.0.0.4");
+    assert(srv.has_value() && srv->name == "DB");
+    assert(g.getItemById(1)->ip_address == "10.0.0.1");
 
-    // Тест 2: Поиск одинокого сервера
-    auto isolated = graph.getIsolatedItems();
-    assert(isolated.size() == 1 && isolated[0].name == "Backup-Server");
+    assert(!g.getItemById(999).has_value());
+    assert(!g.getItemByIp("999.999.999.999").has_value());
+    assert(!g.updateItemStatus(999, "DOWN"));
+    assert(!g.updateItemIp(999, "10.0.0.99"));
+    assert(!g.removeItem(999));
 
-    // Тест 3: Расчет зоны риска при падении DB-Server (id = 3)
-    auto impact = graph.analyzeImpact(3);
-    assert(impact.size() == 2);
-    assert(impact[0].item.name == "Backend-Server" && impact[0].distance == 1 && impact[0].is_critical_impact);
-    assert(impact[1].item.name == "Frontend-Server" && impact[1].distance == 2 && impact[1].is_critical_impact);
+    g.addDependency({1, 1, 2, "HTTPS", true});
+    g.addDependency({2, 2, 3, "HTTP", true});
+    g.addDependency({3, 3, 4, "TCP:5432", true});
+    g.addDependency({4, 3, 5, "TCP:6379", false});
 
-    // Тест 4: Отрисовка схемы в картинку
-    bool rendered = GraphVisualizer::renderToPng(graph, "test_topology.png", 3);
-    assert(rendered);
+    assert(g.getOutboundDependencies(3).size() == 2);
+    assert(g.getInboundDependencies(4).size() == 1);
+    auto lonely = g.getIsolatedItems();
+    assert(lonely.size() == 1 && lonely[0].name == "Backup");
 
-    std::cout << "[OK] All tests passed and test_topology.png generated!\n";
+    auto impact = g.analyzeImpact(4);
+    assert(impact.size() == 3);
+    assert(impact[0].item.name == "Backend" && impact[0].distance == 1 && impact[0].is_critical_impact);
+    assert(impact[1].item.name == "Frontend" && impact[1].distance == 2 && impact[1].is_critical_impact);
+    assert(impact[2].item.name == "Gateway" && impact[2].distance == 3 && impact[2].is_critical_impact);
+
+    auto cache_impact = g.analyzeImpact(5);
+    assert(cache_impact.size() == 3);
+    assert(cache_impact[0].is_critical_impact == false);
+
+    auto spof = g.findSinglePointsOfFailure();
+    assert(!spof.empty());
+    assert(spof[0].item.name == "DB" && spof[0].critical_affected == 3);
+
+    g.addDependency({5, 4, 3, "SYNC", true});
+    auto cycle_res = g.analyzeImpact(4);
+    assert(cycle_res.size() == 3);
+
+    assert(g.updateItemStatus(6, "DOWN"));
+    assert(g.getItemById(6)->status == "DOWN");
+    assert(g.updateItemIp(6, "10.0.0.66"));
+    assert(!g.getItemByIp("10.0.0.6").has_value());
+    assert(g.getItemByIp("10.0.0.66").has_value());
+
+    assert(GraphVisualizer::renderToPng(g, "test_out.png", 4));
+
+    assert(g.removeDependency(3, 5));
+    assert(!g.removeDependency(3, 5));
+    assert(g.removeItem(2));
+    assert(g.getOutboundDependencies(1).empty());
+
+    g.clear();
+    assert(g.getAllItems().empty());
+
+    std::cout << "All tests passed!\n";
     return 0;
 }
