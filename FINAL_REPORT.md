@@ -40,15 +40,15 @@
 
 ## 3. Сквозной сценарий: от входа данных до результата
 
-Рассмотрим полный путь данных на примере сценария **«Загрузка конфигурации из JSON $\rightarrow$ Оценка зоны риска при падении базы данных $\rightarrow$ Отрисовка схемы и запрос по API»**:
+Рассмотрим полный путь данных на примере сценария **«Загрузка конфигурации из JSON -> Оценка зоны риска при падении базы данных -> Отрисовка схемы и запрос по API»**:
 
-1. **Вход и изменение состояния (`main.cpp` $\rightarrow$ `JsonSerializer` $\rightarrow$ `DatabaseManager`):**
+1. **Вход и изменение состояния (`main.cpp` -> `JsonSerializer` -> `DatabaseManager`):**
    - Пользователь выбирает в консольном меню пункт `8` (Импорт JSON) и указывает файл `../data/sample_topology.json`.
    - `main.cpp` захватывает мьютекс (`std::lock_guard<std::mutex>`) и передаёт путь в `JsonSerializer::importFromFile()`.
    - `JsonSerializer` парсит JSON и через `DatabaseManager` очищает старые таблицы (`TRUNCATE ... CASCADE`), записывает 7 серверов в `configuration_items` (получая их реальные `id` через `RETURNING id`) и 6 связей в `dependencies`.
    - После записи в PostgreSQL вызывается `db.loadAllToGraph(graph)`, который синхронизирует граф в оперативной памяти с базой данных. Состояние системы теперь надёжно хранится в PostgreSQL (на диске) и продублировано в `TopologyGraph` (в RAM).
 
-2. **Расчёт зоны риска и визуализация (`main.cpp` $\rightarrow$ `TopologyGraph` $\rightarrow$ `GraphVisualizer`):**
+2. **Расчёт зоны риска и визуализация (`main.cpp` -> `TopologyGraph` -> `GraphVisualizer`):**
    - Пользователь выбирает пункт `9` и вводит IP главного сервера базы данных `10.0.2.5` (`Main-DB-Server`).
    - `TopologyGraph::getItemByIp("10.0.2.5")` за $O(1)$ находит `id` узла, а метод `analyzeImpact(id)` запускает обход в ширину (BFS) по входящим связям (`inbound_`).
    - Алгоритм возвращает список пострадавших узлов по шагам каскада (`Auth-Server` и `Billing-Server` на 1-м шаге, `Web-Frontend` на 2-м, `Gateway-Proxy` на 3-м). Если на пути встречается некритичная связь (`is_critical = false`), узел помечается как частичная деградация.
@@ -80,7 +80,7 @@
    cmake .. && make
    ctest --output-on-failure
    ```
-4. Запустить программу (`./cmdb_app`), загрузить `../data/sample_topology.json` (пункт `8` $\rightarrow$ `1`) и построить схему зоны риска для `10.0.2.5` (пункт `9`).
+4. Запустить программу (`./cmdb_app`), загрузить `../data/sample_topology.json` (пункт `8` -> `1`) и построить схему зоны риска для `10.0.2.5` (пункт `9`).
 
 ### Проверка корректности (Модульные тесты `tests/test_topology.cpp`)
 Программа проверена на трёх уровнях:
