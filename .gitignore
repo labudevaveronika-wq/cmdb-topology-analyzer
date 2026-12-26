@@ -3,3 +3,5 @@ build/
 *.png
 .vscode/
 .DS_Store
+Testing/
+DartConfiguration.tcl
